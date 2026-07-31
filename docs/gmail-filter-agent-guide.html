@@ -1,0 +1,263 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Gmail Filter Agent — Setup &amp; Customization Guide</title>
+<style>
+  @page { size: A4; margin: 18mm 16mm; }
+  * { box-sizing: border-box; }
+  body {
+    font-family: -apple-system, "Segoe UI", Helvetica, Arial, sans-serif;
+    color: #1a1a2e;
+    font-size: 11pt;
+    line-height: 1.5;
+    margin: 0;
+  }
+  h1 {
+    font-size: 22pt;
+    margin: 0 0 4px 0;
+    color: #0b1f4d;
+  }
+  .subtitle { color: #5a6478; font-size: 11pt; margin: 0 0 18px 0; }
+  h2 {
+    font-size: 15pt;
+    color: #ffffff;
+    background: #0b1f4d;
+    padding: 8px 12px;
+    border-radius: 6px;
+    margin: 26px 0 12px 0;
+    page-break-after: avoid;
+  }
+  h3 {
+    font-size: 12.5pt;
+    color: #0b1f4d;
+    margin: 18px 0 6px 0;
+    page-break-after: avoid;
+  }
+  p { margin: 6px 0; }
+  ul { margin: 6px 0 6px 0; padding-left: 20px; }
+  li { margin: 3px 0; }
+  code {
+    font-family: "SF Mono", Consolas, "Courier New", monospace;
+    background: #eef1f7;
+    padding: 1px 5px;
+    border-radius: 4px;
+    font-size: 9.7pt;
+    color: #b1004b;
+  }
+  pre {
+    background: #0f1729;
+    color: #e6edf3;
+    padding: 12px 14px;
+    border-radius: 8px;
+    font-family: "SF Mono", Consolas, "Courier New", monospace;
+    font-size: 9.3pt;
+    line-height: 1.45;
+    overflow-x: auto;
+    white-space: pre-wrap;
+    word-wrap: break-word;
+    page-break-inside: avoid;
+    margin: 8px 0;
+  }
+  pre code { background: none; color: inherit; padding: 0; }
+  .step {
+    font-weight: 700;
+    color: #0b1f4d;
+    display: block;
+    margin: 14px 0 2px 0;
+  }
+  .note {
+    background: #fff7e6;
+    border-left: 4px solid #f0a020;
+    padding: 8px 12px;
+    border-radius: 4px;
+    margin: 10px 0;
+    page-break-inside: avoid;
+  }
+  .tip {
+    background: #e8f6ee;
+    border-left: 4px solid #2a9d5c;
+    padding: 8px 12px;
+    border-radius: 4px;
+    margin: 10px 0;
+    page-break-inside: avoid;
+  }
+  .path {
+    background: #eef1f7;
+    border-radius: 6px;
+    padding: 6px 10px;
+    font-family: "SF Mono", Consolas, monospace;
+    font-size: 9.5pt;
+    margin: 6px 0;
+    word-break: break-all;
+  }
+  hr { border: none; border-top: 1px solid #d7dce7; margin: 24px 0; }
+  .footer {
+    margin-top: 30px;
+    padding-top: 10px;
+    border-top: 1px solid #d7dce7;
+    color: #8a92a6;
+    font-size: 9pt;
+  }
+  .divider-note { page-break-before: always; }
+</style>
+</head>
+<body>
+
+<h1>Gmail Filter Agent</h1>
+<p class="subtitle">Setup &amp; Customization Guide — Windows</p>
+
+<p>This guide covers two things: <strong>(1)</strong> customizing the filtering
+rules for your inbox, and <strong>(2)</strong> setting it up to run automatically
+on a schedule.</p>
+
+<p>All commands run from the project folder:</p>
+<div class="path">C:\Users\johnr\OneDrive\Desktop\gmail-filter-agent\gmail-filter-agent\</div>
+
+<h2>Part 1 — Customize the Rules (rules.yaml)</h2>
+
+<span class="step">Step 1 — Open the rules file in Notepad</span>
+<pre><code>notepad rules.yaml</code></pre>
+
+<span class="step">Step 2 — Understand the structure</span>
+<p>Each rule has a <code>name</code>, a <code>match</code> (what to look for), and
+<code>actions</code> (what to do). Rules run top to bottom. Inside <code>match</code>,
+all conditions must be true (AND); put conditions under <code>any_of</code> for
+"any one of these" (OR).</p>
+
+<span class="step">Step 3 — Find the real sender addresses to sort</span>
+<p>In Gmail, open an example email and look at the sender's address (e.g.
+<code>receipts@stripe.com</code>). You match on any part of it, so
+<code>stripe.com</code> or <code>@stripe.com</code> both work.</p>
+
+<span class="step">Step 4 — Write the actual rules</span>
+<p>Replace the sample contents with real ones. Here is a template with the most
+common patterns:</p>
+<pre><code>settings:
+  stop_on_first_match: false
+  default_query: "newer_than:7d"
+
+rules:
+  - name: "Receipts and invoices -&gt; Finance"
+    match:
+      any_of:
+        subject_contains: ["receipt", "invoice", "order confirmation"]
+        from_contains: ["billing@", "receipts@", "stripe.com"]
+    actions:
+      - add_label: "Finance/Receipts"
+
+  - name: "Job stuff -&gt; Jobs (archive)"
+    match:
+      from_contains: ["linkedin.com", "indeed.com", "ziprecruiter"]
+    actions:
+      - add_label: "Jobs"
+      - archive: true
+
+  - name: "Newsletters -&gt; Reading (mark read, archive)"
+    match:
+      from_contains: ["substack.com", "newsletter@", "mailchimp"]
+    actions:
+      - add_label: "Reading"
+      - mark_read: true
+      - archive: true
+
+  - name: "Clients -&gt; Important (star)"
+    match:
+      from_contains: ["@bigclient.com", "importantperson@gmail.com"]
+    actions:
+      - add_label: "Important"
+      - star: true</code></pre>
+
+<p><strong>Rules of thumb:</strong></p>
+<ul>
+  <li><code>add_label: "A/B"</code> creates a nested folder A &rarr; B automatically.</li>
+  <li>Add <code>archive: true</code> to pull it out of the Inbox (into just the folder).</li>
+  <li>Add <code>mark_read: true</code> for mail he doesn't need to see as unread.</li>
+  <li>Leave off <code>archive</code> to label it <strong>but keep it in the Inbox</strong>.</li>
+</ul>
+
+<span class="step">Step 5 — Save and validate (no Gmail calls, catches typos)</span>
+<pre><code>python -m src.cli validate</code></pre>
+<p>Fix any error it reports (it names the exact rule and problem), then re-run
+until it says <code>OK</code>.</p>
+
+<span class="step">Step 6 — Dry-run to preview against the real inbox (changes nothing)</span>
+<pre><code>python -m src.cli run</code></pre>
+<p>Read the "WOULD APPLY" list. Adjust <code>rules.yaml</code> and repeat Steps
+5–6 until it sorts things the way you want.</p>
+
+<span class="step">Step 7 — Apply for real</span>
+<pre><code>python -m src.cli run --apply</code></pre>
+<p>Check Gmail — the folders should be populated. Re-run anytime; it's safe (it
+won't redo work already done).</p>
+
+<h2 class="divider-note">Part 2 — Automate It (Windows Task Scheduler)</h2>
+
+<p>This makes it run by itself on a timer. Do this <strong>after</strong> the
+rules behave the way you want.</p>
+
+<span class="step">Step 1 — Confirm which Python has the packages</span>
+<pre><code>where python</code></pre>
+<p>Note the full path (likely
+<code>C:\Users\johnr\AppData\Local\Programs\Python\Python313\python.exe</code>).
+You'll use it in Step 2.</p>
+
+<span class="step">Step 2 — Create a run-script so logs are saved</span>
+<pre><code>notepad run-filter.bat</code></pre>
+<p>Paste this (adjust the python path if <code>where python</code> showed
+something different), then save:</p>
+<pre><code>@echo off
+cd /d "C:\Users\johnr\OneDrive\Desktop\gmail-filter-agent\gmail-filter-agent"
+"C:\Users\johnr\AppData\Local\Programs\Python\Python313\python.exe" -m src.cli run --apply &gt;&gt; run.log 2&gt;&amp;1</code></pre>
+<p>Test it once:</p>
+<pre><code>run-filter.bat
+type run.log</code></pre>
+<p><code>run.log</code> should show the run summary.</p>
+
+<span class="step">Step 3 — Register the scheduled task</span>
+<p>Open <strong>PowerShell</strong> (not cmd) and paste this as one block. It runs
+every <strong>5 minutes</strong> (change <code>-Minutes 5</code> if you want):</p>
+<pre><code>$bat = "C:\Users\johnr\OneDrive\Desktop\gmail-filter-agent\gmail-filter-agent\run-filter.bat"
+$action  = New-ScheduledTaskAction -Execute $bat
+$trigger = New-ScheduledTaskTrigger -Once -At (Get-Date) -RepetitionInterval (New-TimeSpan -Minutes 5)
+Register-ScheduledTask -TaskName "GmailFilterAgent" -Action $action -Trigger $trigger -Description "Automated Gmail filtering"</code></pre>
+<p>You should see it register with State <code>Ready</code>.</p>
+
+<span class="step">Step 4 — Verify it's scheduled and force a test run</span>
+<pre><code>Get-ScheduledTask -TaskName "GmailFilterAgent"
+Start-ScheduledTask -TaskName "GmailFilterAgent"</code></pre>
+<p>Then check the log:</p>
+<pre><code>Get-Content "C:\Users\johnr\OneDrive\Desktop\gmail-filter-agent\gmail-filter-agent\run.log" -Tail 20</code></pre>
+
+<span class="step">Step 5 — Managing it later</span>
+<ul>
+  <li>Pause: <code>Disable-ScheduledTask -TaskName "GmailFilterAgent"</code></li>
+  <li>Resume: <code>Enable-ScheduledTask -TaskName "GmailFilterAgent"</code></li>
+  <li>Remove: <code>Unregister-ScheduledTask -TaskName "GmailFilterAgent" -Confirm:$false</code></li>
+  <li>GUI: run <code>taskschd.msc</code> &rarr; Task Scheduler Library &rarr; <code>GmailFilterAgent</code></li>
+</ul>
+
+<div class="note">
+<strong>Important:</strong>
+<ul>
+  <li><strong>Do Part 1 fully first.</strong> Once the task is live it acts on real mail automatically — make sure the dry-run looks right before scheduling.</li>
+  <li>The PC must be <strong>on</strong> for the task to run (it's local, not cloud). If it sleeps, the task runs when it wakes. For 24/7 operation, leave the machine on or move it to a server.</li>
+  <li>The sign-in token refreshes itself, so it keeps running without re-login.</li>
+</ul>
+</div>
+
+<div class="tip">
+<strong>Quick reference — the three commands you'll use most:</strong>
+<ul>
+  <li><code>python -m src.cli validate</code> — check the rules file</li>
+  <li><code>python -m src.cli run</code> — preview (safe, changes nothing)</li>
+  <li><code>python -m src.cli run --apply</code> — apply the filters</li>
+</ul>
+</div>
+
+<div class="footer">
+Gmail Filter Agent v1.0 &middot; Automated rule-based Gmail filtering &middot; Generated guide
+</div>
+
+</body>
+</html>

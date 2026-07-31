@@ -1,0 +1,41 @@
+# Copy this file to rules.yaml and edit for your inbox.
+# Rules are evaluated top-to-bottom. Within a rule, all match keys must pass
+# (AND), unless nested under `any_of` (OR). Actions run in the order listed.
+
+settings:
+  # If true, the first matching rule wins and no later rules apply to a message.
+  stop_on_first_match: false
+  # Gmail search query narrowing which messages are scanned each run.
+  default_query: "newer_than:7d"
+
+rules:
+  - name: "Newsletters -> Read Later"
+    match:
+      from_contains: ["newsletter@", "substack.com", "mailchimp"]
+      subject_matches: ".*(digest|weekly|newsletter).*"
+    actions:
+      - add_label: "Read Later"
+      - mark_read: true
+      - archive: true
+
+  - name: "Receipts -> Finance"
+    match:
+      any_of:
+        subject_contains: ["receipt", "invoice", "order confirmation"]
+        from_contains: ["billing@", "no-reply@stripe.com"]
+    actions:
+      - add_label: "Finance/Receipts"
+
+  - name: "GitHub notifications -> Dev"
+    match:
+      from_contains: ["notifications@github.com"]
+    actions:
+      - add_label: "Dev/GitHub"
+      - mark_read: true
+      - archive: true
+
+  - name: "Obvious spam -> Trash"
+    match:
+      from_contains: ["@spammydomain.example"]
+    actions:
+      - trash: true

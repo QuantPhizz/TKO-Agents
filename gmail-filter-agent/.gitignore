@@ -1,0 +1,20 @@
+# Secrets — never commit these
+client_secret*.json
+token.json
+.env
+*.pickle
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+.ruff_cache/
+
+# Logs
+run.log
+*.log
+
+# OS
+.DS_Store
+Thumbs.db
