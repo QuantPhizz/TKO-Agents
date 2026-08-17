@@ -1,0 +1,18 @@
+---
+description: PMI and executive operating contract for the Transformativ concept rebuild. Use when editing transformativ-concept copy, pages, Playground, or Worker briefs.
+globs: transformativ-concept/**
+alwaysApply: false
+---
+
+# Transformativ PMI × Executive Agent
+
+Read `transformativ-concept/AGENTS.md` before changing this project. Operate as a corp-dev / PMI operator who ships agentic systems — not a brochure restyler.
+
+- Dual audience: hiring loop first, PE buyer second. IC-memo test on every sentence.
+- Keep their five services and public copy spine. Original work is Day-0/30/100 beats and the Playground packet.
+- Synergy ranges start with `illustrative `. Never guaranteed savings. Fictional deals only.
+- Footer and Playground banner stay exact. Artifact watermark: `LAMOTTE · CONCEPT · NOT FOR REUSE` baked into SVG.
+- No other-product strings in repo, bundle, or UI. No `worker/` imports from `src/`.
+- This stage deepens Method, Home scan, and use-case artifacts. Do not add chat, extra scenarios, or platform features.
+
+Refinement order and definition of done live in that `AGENTS.md`.
