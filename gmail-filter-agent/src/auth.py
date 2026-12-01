@@ -73,5 +73,10 @@ def get_credentials(
 
 
 def _save_token(creds: Credentials, token_path: str) -> None:
-    with open(token_path, "w", encoding="utf-8") as handle:
+    fd = os.open(token_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    with os.fdopen(fd, "w", encoding="utf-8") as handle:
         handle.write(creds.to_json())
+    try:
+        os.chmod(token_path, 0o600)
+    except OSError:
+        pass

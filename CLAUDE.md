@@ -54,6 +54,22 @@ Known agent projects in this ecosystem (update as projects are added):
                   owner-gated create/push). Own Tier 3 CLAUDE.md in that
                   repo. Isolated; does not replace Cursor/Antigravity.
 
+ house-terminal/ — Automated paper trading desk on an owned terminal.
+ Three venues (equities, options, prediction markets),
+ one SQLite ledger, risk-gated order path, dashboard on
+ localhost:2222. Own nested repo (gitignored by this
+ tree). Spec: docs/superpowers/specs/
+ 2026-09-17-house-terminal-design.md. Paper-only v1.
+
+ corporate-constellations/ — Interactive corporate intelligence &
+ verified strategic deal-mapping constellation web app.
+ v1 maps the 100 largest market-cap companies across
+ Silicon, AI, Cloud/Tech, Defense, Finance, and Energy +
+ private & US Gov anchors. Static snapshot on a Cloudflare
+ Worker with Static Assets; D1 API in milestone 2;
+ multi-pack ready for QQQ & S&P 500. Own private repo:
+ github.com/QuantPhizz/Corporate-Constellations.
+
 # ---------------------------------------------------------------
 # ADD OTHER AGENT PROJECT NAMES AND DESCRIPTIONS HERE AS CREATED.
 # Format:

@@ -2,8 +2,8 @@ name = "tko-agent-gateway"
 main = "src/index.js"
 compatibility_date = "2026-02-01"
 
-[vars]
-TKO_GATEWAY_TOKEN = "FTG-TKO-10noARASHI2026"
+# Secrets (never commit plaintext tokens here):
+#   wrangler secret put TKO_GATEWAY_TOKEN
 
 [ai]
 binding = "AI"
