@@ -2,8 +2,23 @@ name = "tko-agent-gateway"
 main = "src/index.js"
 compatibility_date = "2026-02-01"
 
+[observability]
+enabled = true
+
 # Secrets (never commit plaintext tokens here):
 #   wrangler secret put TKO_GATEWAY_TOKEN
+#   wrangler secret put TKO_GATEWAY_TOKEN_NEXT      # dual-token overlap rotation
+#   wrangler secret put TKO_GATEWAY_HMAC_SECRET     # optional v1-hmac-sha256 signing secret
+#   wrangler secret put TKO_GATEWAY_HMAC_SECRET_NEXT
 
 [ai]
 binding = "AI"
+
+[[kv_namespaces]]
+binding = "LEADS_KV"
+id = "7f0503acc4254dcfbb1eb9ff6a3b0aa2"
+
+[[ratelimits]]
+name = "GATEWAY_RATE_LIMITER"
+namespace_id = "1001"
+simple = { limit = 30, period = 60 }

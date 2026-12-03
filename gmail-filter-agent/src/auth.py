@@ -1,23 +1,86 @@
 """OAuth 2.0 handling for the Gmail API (installed-app / desktop flow).
 
 Responsibilities:
-  - Load an existing token from disk and refresh it if expired.
-  - Run the interactive consent flow when no valid token exists.
-  - Persist the refreshed token so subsequent runs are non-interactive.
-
-Scope defaults to gmail.modify (read + modify state + move to Trash), which is
-enough for every action except permanent deletion. See AGENTS.md section 4.
+  - Load an existing token from OS Keychain (macOS Keychain via `/usr/bin/security` or
+    `keyring`), migrating from legacy `token.json` when needed, and refresh if expired.
+  - Persist refreshed tokens back into OS Keychain (or atomic `0600` temp-rename if
+    explicitly configured for file fallback).
 """
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
 
 from google.auth.transport.requests import Request
 from google.oauth2.credentials import Credentials
 from google_auth_oauthlib.flow import InstalledAppFlow
 
 DEFAULT_SCOPES = ["https://www.googleapis.com/auth/gmail.modify"]
+KEYCHAIN_SERVICE = "com.tko.gmail-filter-agent"
+
+
+def _keychain_account(token_path: str) -> str:
+    resolved = str(Path(token_path).expanduser().resolve())
+    digest = hashlib.sha256(resolved.encode("utf-8")).hexdigest()[:16]
+    return f"oauth-token:{digest}"
+
+
+def _read_keychain(account: str) -> str | None:
+    try:
+        import keyring  # type: ignore[import-not-found]
+
+        val = keyring.get_password(KEYCHAIN_SERVICE, account)
+        if val:
+            return val
+    except Exception:
+        pass
+    if sys.platform != "darwin":
+        return None
+    proc = subprocess.run(
+        ["/usr/bin/security", "find-generic-password", "-s", KEYCHAIN_SERVICE, "-a", account, "-w"],
+        capture_output=True,
+        text=True,
+        timeout=5,
+        check=False,
+    )
+    if proc.returncode == 0 and proc.stdout.strip():
+        return proc.stdout.strip()
+    return None
+
+
+def _write_keychain(account: str, payload: str) -> bool:
+    try:
+        import keyring  # type: ignore[import-not-found]
+
+        keyring.set_password(KEYCHAIN_SERVICE, account, payload)
+        return True
+    except Exception:
+        pass
+    if sys.platform != "darwin":
+        return False
+    proc = subprocess.run(
+        ["/usr/bin/security", "add-generic-password", "-U", "-s", KEYCHAIN_SERVICE, "-a", account, "-w", payload],
+        capture_output=True,
+        text=True,
+        timeout=5,
+        check=False,
+    )
+    return proc.returncode == 0
+
+
+def _use_keychain() -> bool:
+    mode = os.environ.get("GMAIL_TOKEN_STORAGE", "").strip().lower()
+    if mode == "file":
+        return False
+    if mode == "keychain":
+        return True
+    return sys.platform == "darwin"
 
 
 def get_credentials(
@@ -27,24 +90,20 @@ def get_credentials(
     *,
     allow_interactive: bool = True,
 ) -> Credentials:
-    """Return valid Gmail credentials, refreshing or consenting as needed.
-
-    Args:
-        client_secret_path: Path to the OAuth client secret JSON from Google Cloud.
-        token_path: Where the user token is read from and written to.
-        scopes: OAuth scopes; defaults to gmail.modify.
-        allow_interactive: If False, never open a browser; raise instead. Use for
-            scheduled/unattended runs so they fail loudly rather than hanging.
-
-    Raises:
-        FileNotFoundError: If the client secret is missing when consent is needed.
-        RuntimeError: If interactive consent is required but disabled.
-    """
+    """Return valid Gmail credentials, preferring OS Keychain over plaintext token.json."""
     scopes = scopes or DEFAULT_SCOPES
     creds: Credentials | None = None
+    account = _keychain_account(token_path)
 
-    if os.path.exists(token_path):
+    if _use_keychain():
+        raw_kc = _read_keychain(account)
+        if raw_kc:
+            creds = Credentials.from_authorized_user_info(json.loads(raw_kc), scopes)
+
+    if creds is None and os.path.exists(token_path):
         creds = Credentials.from_authorized_user_file(token_path, scopes)
+        if creds and creds.valid and _use_keychain():
+            _save_token(creds, token_path)
 
     if creds and creds.valid:
         return creds
@@ -73,10 +132,35 @@ def get_credentials(
 
 
 def _save_token(creds: Credentials, token_path: str) -> None:
-    fd = os.open(token_path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-    with os.fdopen(fd, "w", encoding="utf-8") as handle:
-        handle.write(creds.to_json())
+    payload = creds.to_json()
+    if _use_keychain() and _write_keychain(_keychain_account(token_path), payload):
+        return
+
+    dest = Path(token_path)
+    dest.parent.mkdir(parents=True, exist_ok=True, mode=0o700)
     try:
-        os.chmod(token_path, 0o600)
+        os.chmod(dest.parent, 0o700)
     except OSError:
         pass
+    tmp_path: str | None = None
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="w",
+            encoding="utf-8",
+            dir=str(dest.parent),
+            prefix=f".{dest.name}.",
+            suffix=".tmp",
+            delete=False,
+        ) as handle:
+            tmp_path = handle.name
+            os.chmod(tmp_path, 0o600)
+            handle.write(payload)
+        os.chmod(tmp_path, 0o600)
+        os.replace(tmp_path, str(dest))
+        os.chmod(str(dest), 0o600)
+    finally:
+        if tmp_path and os.path.exists(tmp_path):
+            try:
+                os.unlink(tmp_path)
+            except OSError:
+                pass

@@ -1,4 +1,5 @@
-// src/index.js — Hardened tko-agent-gateway Worker (SEC-P0-06)
+// Hardened tko-agent-gateway Worker: dual-token rotation, optional HMAC-SHA256
+// replay-window verification, rate limiting, 64 KiB payload cap, and security headers.
 
 const ALLOWED_LEAD_EVENTS = new Set([
   "audit_viewed",
@@ -7,14 +8,26 @@ const ALLOWED_LEAD_EVENTS = new Set([
 ]);
 const MAX_LEAD_EVENTS = 50;
 const MAX_FIELD_LEN = 200;
+const MAX_REQUEST_BYTES = 64 * 1024;
+const HMAC_REPLAY_WINDOW_SEC = 60;
+
+const SECURITY_HEADERS = {
+  "strict-transport-security": "max-age=63072000; includeSubDomains; preload",
+  "x-content-type-options": "nosniff",
+  "x-frame-options": "DENY",
+  "referrer-policy": "no-referrer",
+  "cache-control": "no-store",
+};
+
+const encoder = new TextEncoder();
 
 async function sha256Bytes(str) {
-  const data = new TextEncoder().encode(str);
-  const digest = await crypto.subtle.digest("SHA-256", data);
+  const digest = await crypto.subtle.digest("SHA-256", encoder.encode(String(str ?? "")));
   return new Uint8Array(digest);
 }
 
 async function constantTimeEqual(a, b) {
+  if (!a || !b) return false;
   const [ha, hb] = await Promise.all([sha256Bytes(a), sha256Bytes(b)]);
   if (typeof crypto.subtle.timingSafeEqual === "function") {
     return crypto.subtle.timingSafeEqual(ha, hb);
@@ -24,6 +37,42 @@ async function constantTimeEqual(a, b) {
     diff |= ha[i] ^ hb[i];
   }
   return diff === 0;
+}
+
+async function computeHmacHex(secret, message) {
+  const key = await crypto.subtle.importKey(
+    "raw",
+    encoder.encode(secret),
+    { name: "HMAC", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const sig = await crypto.subtle.sign("HMAC", key, encoder.encode(message));
+  return [...new Uint8Array(sig)].map((b) => b.toString(16).padStart(2, "0")).join("");
+}
+
+async function verifyHmacSignature(request, rawBody, secrets) {
+  const sigAlg = (request.headers.get("X-Sig-Alg") || "").trim();
+  const tsHeader = (request.headers.get("X-Timestamp") || "").trim();
+  const sigHeader = (request.headers.get("X-Signature-256") || "").trim().toLowerCase();
+  if (sigAlg !== "v1-hmac-sha256" || !tsHeader || !sigHeader) {
+    return false;
+  }
+  const ts = Number(tsHeader);
+  if (!Number.isInteger(ts)) return false;
+  const nowSec = Math.floor(Date.now() / 1000);
+  if (Math.abs(nowSec - ts) > HMAC_REPLAY_WINDOW_SEC) {
+    return false;
+  }
+  const payload = `${tsHeader}.${rawBody}`;
+  let matched = false;
+  for (const secret of secrets) {
+    const expected = await computeHmacHex(secret, payload);
+    if (await constantTimeEqual(sigHeader, expected)) {
+      matched = true;
+    }
+  }
+  return matched;
 }
 
 function sanitizeField(val, fallback = "unknown") {
@@ -37,7 +86,10 @@ function sanitizeField(val, fallback = "unknown") {
 function jsonResponse(payload, status = 200) {
   return new Response(JSON.stringify(payload), {
     status,
-    headers: { "content-type": "application/json" },
+    headers: {
+      "content-type": "application/json",
+      ...SECURITY_HEADERS,
+    },
   });
 }
 
@@ -65,17 +117,21 @@ export default {
     }
 
     // Fail closed if secret is not configured (eliminates "Bearer undefined" bypass).
-    const configuredToken =
-      typeof env?.TKO_GATEWAY_TOKEN === "string"
-        ? env.TKO_GATEWAY_TOKEN.trim()
-        : "";
-    if (!configuredToken) {
+    const activeTokens = [
+      typeof env?.TKO_GATEWAY_TOKEN === "string" ? env.TKO_GATEWAY_TOKEN.trim() : "",
+      typeof env?.TKO_GATEWAY_TOKEN_NEXT === "string" ? env.TKO_GATEWAY_TOKEN_NEXT.trim() : "",
+    ].filter(Boolean);
+    if (activeTokens.length === 0) {
       return jsonResponse({ ok: false, error: "gateway_not_configured" }, 503);
     }
 
     const auth = request.headers.get("Authorization") || "";
-    const expected = `Bearer ${configuredToken}`;
-    const authorized = await constantTimeEqual(auth, expected);
+    let authorized = false;
+    for (const token of activeTokens) {
+      if (await constantTimeEqual(auth, `Bearer ${token}`)) {
+        authorized = true;
+      }
+    }
     if (!authorized) {
       return jsonResponse({ ok: false, error: "unauthorized" }, 401);
     }
@@ -84,9 +140,58 @@ export default {
       return jsonResponse({ ok: false, error: "method_not_allowed" }, 405);
     }
 
+    if (url.pathname !== "/lead-event" && url.pathname !== "/run") {
+      return jsonResponse({ ok: false, error: "not_found" }, 404);
+    }
+
+    if (env?.GATEWAY_RATE_LIMITER) {
+      const clientIp =
+        request.headers.get("cf-connecting-ip") ||
+        request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
+        "unknown";
+      const rate = await env.GATEWAY_RATE_LIMITER.limit({ key: `${url.pathname}:${clientIp}` });
+      if (!rate.success) {
+        return jsonResponse({ ok: false, error: "rate_limited" }, 429);
+      }
+    }
+
+    const clHeader = request.headers.get("content-length");
+    if (clHeader !== null) {
+      const declaredBytes = Number(clHeader.trim());
+      if (Number.isFinite(declaredBytes) && declaredBytes > MAX_REQUEST_BYTES) {
+        return jsonResponse({ ok: false, error: "payload_too_large" }, 413);
+      }
+    }
+
+    const rawBody = await request.text();
+    if (encoder.encode(rawBody).byteLength > MAX_REQUEST_BYTES) {
+      return jsonResponse({ ok: false, error: "payload_too_large" }, 413);
+    }
+
+    const hmacSecrets = [
+      typeof env?.TKO_GATEWAY_HMAC_SECRET === "string" ? env.TKO_GATEWAY_HMAC_SECRET.trim() : "",
+      typeof env?.TKO_GATEWAY_HMAC_SECRET_NEXT === "string" ? env.TKO_GATEWAY_HMAC_SECRET_NEXT.trim() : "",
+    ].filter(Boolean);
+    if (hmacSecrets.length > 0) {
+      const hmacOk = await verifyHmacSignature(request, rawBody, hmacSecrets);
+      if (!hmacOk) {
+        return jsonResponse({ ok: false, error: "invalid_hmac_signature" }, 401);
+      }
+    }
+
+    if (!env?.LEADS_KV) {
+      return jsonResponse({ ok: false, error: "leads_kv_not_configured" }, 503);
+    }
+
+    let body = null;
+    try {
+      body = JSON.parse(rawBody);
+    } catch {
+      body = null;
+    }
+
     if (url.pathname === "/lead-event") {
-      const body = await request.json().catch(() => null);
-      if (!body || typeof body !== "object") {
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
         return jsonResponse({ ok: false, error: "invalid_json" }, 400);
       }
       const leadId = typeof body.leadId === "string" ? body.leadId.trim() : "";
@@ -116,8 +221,7 @@ export default {
     }
 
     if (url.pathname === "/run") {
-      const body = await request.json().catch(() => null);
-      if (!body || typeof body !== "object") {
+      if (!body || typeof body !== "object" || Array.isArray(body)) {
         return jsonResponse({ ok: false, error: "invalid_json" }, 400);
       }
       const { agentId, input } = body;
